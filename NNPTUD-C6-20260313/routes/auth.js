@@ -9,47 +9,63 @@ let path = require('path');
 let { checkLogin } = require('../utils/authHandler')
 /* GET home page. */
 router.post('/register', RegisterValidator, handleResultValidator, async function (req, res, next) {
-    let newUser = userController.CreateAnUser(
-        req.body.username,
-        req.body.password,
-        req.body.email,
-        "69aa8360450df994c1ce6c4c"
-    );
-    await newUser.save()
-    res.send({
-        message: "dang ki thanh cong"
-    })
+    try {
+        let newUser = userController.CreateAnUser(
+            req.body.username,
+            req.body.password,
+            req.body.email,
+            "69aa8360450df994c1ce6c4c"
+        );
+        await newUser.save();
+        res.send({
+            message: "dang ki thanh cong"
+        });
+    } catch (error) {
+        // Duplicate key (username/email trùng) hoặc lỗi validate khác
+        if (error.code === 11000) {
+            res.status(400).send("username hoac email da ton tai");
+        } else {
+            res.status(400).send(error.message || "dang ki that bai");
+        }
+    }
 });
 router.post('/login', async function (req, res, next) {
-    let { username, password } = req.body;
-    let getUser = await userController.FindByUsername(username);
-    if (!getUser) {
-        res.status(403).send("tai khoan khong ton tai")
-    } else {
+    try {
+        let { username, password } = req.body;
+        let getUser = await userController.FindByUsername(username);
+        if (!getUser) {
+            res.status(403).send("tai khoan khong ton tai");
+            return;
+        }
         if (getUser.lockTime && getUser.lockTime > Date.now()) {
             res.status(403).send("tai khoan dang bi ban");
             return;
         }
-        if (bcrypt.compareSync(password, getUser.password)) {
-            await userController.SuccessLogin(getUser);
-            let privateKey = fs.readFileSync(path.join(__dirname, '../keys/jwtRS256.key'));
-            let token = jwt.sign(
-                {
-                    id: getUser._id
-                },
-                privateKey,
-                {
-                    algorithm: 'RS256',
-                    expiresIn: '30d'
-                }
-            );
-            res.send(token)
-        } else {
+        if (!bcrypt.compareSync(password, getUser.password)) {
             await userController.FailLogin(getUser);
-            res.status(403).send("thong tin dang nhap khong dung")
+            res.status(403).send("thong tin dang nhap khong dung");
+            return;
         }
-    }
 
+        await userController.SuccessLogin(getUser);
+
+        // Use HS256 with a shared secret to avoid invalid RSA key crashes
+        const jwtSecret = process.env.JWT_SECRET || "DEMO_JWT_SECRET_CHANGE_ME";
+        let token = jwt.sign(
+            {
+                id: getUser._id
+            },
+            jwtSecret,
+            {
+                algorithm: 'HS256',
+                expiresIn: '30d'
+            }
+        );
+        res.send(token);
+    } catch (error) {
+        console.error("Login error:", error);
+        res.status(500).send("loi dang nhap");
+    }
 });
 router.post('/change-password', checkLogin, async function (req, res, next) {
     try {

@@ -1,6 +1,4 @@
 let jwt = require('jsonwebtoken')
-let fs = require('fs');
-let path = require('path');
 let userController = require('../controllers/users')
 module.exports = {
     checkLogin: async function (req, res, next) {
@@ -9,10 +7,11 @@ module.exports = {
             res.status(403).send("ban chua dang nhap");
         }
         token = token.split(" ")[1];
-        try {//private - public
-            let publicKey = fs.readFileSync(path.join(__dirname, '../keys/jwtRS256.key.pub'));
-            let result = jwt.verify(token, publicKey, {
-                algorithms: ['RS256']
+        try {
+            // Must match the algorithm/secret used when signing the token in routes/auth.js
+            const jwtSecret = process.env.JWT_SECRET || "DEMO_JWT_SECRET_CHANGE_ME";
+            let result = jwt.verify(token, jwtSecret, {
+                algorithms: ['HS256']
             });
             let user = await userController.FindById(result.id)
             if (!user) {
